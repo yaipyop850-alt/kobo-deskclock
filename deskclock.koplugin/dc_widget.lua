@@ -287,7 +287,7 @@ function DeskWidget:onTapToggle(_, ges)
         self:syncNow()
         return true
     end
-    if not self.sleeping and self.mode == "clock" then
+    if not self.sleeping and (self.mode == "clock" or self.mode == "calendar") then
         for _, r in ipairs(self.clock_todo_rects or {}) do
             if inRect(pos, r) then
                 if r.kind == "check" then
@@ -681,11 +681,12 @@ end
 
 --- Status line + a small outlined "동기화" button. Records the button's touch area.
 -- `ox, oy` = absolute top-left where the returned group will be painted.
-function DeskWidget:statusBar(px, maxw, ox, oy)
+function DeskWidget:statusBar(px, maxw, ox, oy, no_text)
     self.stale_badge = nil
     if self.sleeping then
         self.sync_button = nil
         local stale, sw = self:staleBadge(px)
+        if no_text then return stale or VerticalSpan:new{ width = 0 } end
         if not stale then
             return text(self:statusText(), px, { color = GRAY, max_width = maxw })
         end
@@ -729,6 +730,11 @@ function DeskWidget:statusBar(px, maxw, ox, oy)
     local status = self.sync_state and "" or self:statusText()
     local reserved = bsz.w + gap + (badge and (badge_w + bgap) or 0) + (stale and (stale_w + bgap) or 0)
     local st = text(status, px, { color = GRAY, max_width = math.max(px * 4, maxw - reserved) })
+    if no_text then
+        -- the text is drawn elsewhere (under the calendar grid): buttons only
+        st = HorizontalSpan:new{ width = 0 }
+        gap = 0
+    end
     local group = HorizontalGroup:new{ align = "center", st, HorizontalSpan:new{ width = gap } }
     if stale then
         table.insert(group, stale)
@@ -1159,13 +1165,20 @@ function DeskWidget:buildGrid(w, h, ox, oy)
     self.cell_rects = {}
     local border = math.max(2, math.floor(cell_w * 0.03))
 
-    -- Google-Calendar-like marks (without titles):
-    --   timed event          -> dot
-    --   one all-day day      -> short bar
-    --   multi-day event      -> bar joined across the days it covers
-    -- Bars sit in up to MAX_LANES fixed lanes so a multi-day bar stays at the
-    -- same height in every cell it crosses.
-    local MAX_LANES = 2
+    -- Marks (v4.2):
+    --   all-day or multi-day event -> black bar with its title (white), drawn across
+    --                                 every day it covers in the same week row
+    --   timed, single-day event    -> dot (as before)
+    -- Bars sit in up to MAX_LANES fixed lanes so a multi-day bar stays at the same
+    -- height in every cell; bar events without a lane are counted as dots.
+    local ev_px = math.max(14, math.min(cell_w * 0.21, cell_h * 0.17))
+    local bar_h = math.floor(text("가", ev_px):getSize().h * 1.05)
+    local lane_h = bar_h + math.max(2, math.floor(cell_h * 0.02))
+    local dot_px = math.max(10, cell_h * 0.15)
+    local dot_h = text("•", dot_px):getSize().h
+    -- two title rows, or one when the cells are short (6-week month in portrait),
+    -- so the date number keeps about a third of the cell
+    local MAX_LANES = (cell_h - 2 * lane_h - dot_h >= cell_h * 0.32) and 2 or 1
     local grid_start = first
     local grid_end = first + dim * DAY
     local spans = {}
@@ -1173,7 +1186,7 @@ function DeskWidget:buildGrid(w, h, ox, oy)
         local sday = ICS.dayStart(o.start)
         local eday = ICS.dayStart(math.max(o.start, o.stop - 1))
         if (o.allday or eday > sday) and o.stop > grid_start and o.start < grid_end then
-            table.insert(spans, { s = sday, e = eday })
+            table.insert(spans, { s = sday, e = eday, title = o.summary or "" })
         end
     end
     table.sort(spans, function(a, b)
@@ -1181,45 +1194,57 @@ function DeskWidget:buildGrid(w, h, ox, oy)
         return (a.e - a.s) > (b.e - b.s)
     end)
     local lane_end = {}
-    local lanes_by_day = {}   -- day -> { [lane] = span }
+    local lane_spans = {}     -- lane -> list of spans
     local extra_by_day = {}   -- day -> count of bar events that did not fit
     for _, sp in ipairs(spans) do
         local lane
         for l = 1, MAX_LANES do
             if not lane_end[l] or lane_end[l] < sp.s then lane = l break end
         end
-        local d = math.max(sp.s, grid_start)
-        while d <= sp.e and d < grid_end do
-            if lane then
-                lanes_by_day[d] = lanes_by_day[d] or {}
-                lanes_by_day[d][lane] = sp
-            else
+        if lane then
+            lane_end[lane] = sp.e
+            lane_spans[lane] = lane_spans[lane] or {}
+            table.insert(lane_spans[lane], sp)
+        else
+            local d = math.max(sp.s, grid_start)
+            while d <= sp.e and d < grid_end do
                 extra_by_day[d] = (extra_by_day[d] or 0) + 1
+                d = d + DAY
             end
-            d = d + DAY
         end
-        if lane then lane_end[lane] = sp.e end
     end
 
-    -- Fixed vertical budget so marks line up across cells.
-    local lane_h = math.max(5, math.floor(cell_h * 0.10))
-    local thick = math.max(3, math.floor(lane_h * 0.55))
-    local dot_px = math.max(10, cell_h * 0.17)
-    local num_px = math.min(cell_h * 0.36, cell_w * 0.40)
-    local num_h = text("0", num_px):getSize().h
-    local dot_h = text("•", dot_px):getSize().h
-    local budget = math.floor(cell_h * 0.94)
-    if num_h + MAX_LANES * lane_h + dot_h > budget then
-        num_px = num_px * (budget - MAX_LANES * lane_h - dot_h) / num_h
+    -- Fixed vertical budget, top-aligned, so the bar layer lines up with every cell:
+    --   number band | lane 1 | lane 2 | dots
+    local num_px = math.min(cell_h * 0.32, cell_w * 0.36)
+    local num_band = math.floor(text("0", num_px):getSize().h * 1.08)
+    local spare = cell_h - MAX_LANES * lane_h - dot_h
+    if num_band > spare then
+        num_px = num_px * spare / num_band
+        num_band = spare
     end
-    local inset = math.floor(cell_w * 0.12)
+    local inset = math.floor(cell_w * 0.06)
+    local pad_text = math.max(3, math.floor(ev_px * 0.25))
+
+    -- one black bar with its title in white
+    local function bar(w_, title)
+        return OverlapGroup:new{
+            dimen = Geom:new{ w = w_, h = bar_h },
+            LineWidget:new{ background = BLACK, dimen = Geom:new{ w = w_, h = bar_h } },
+            LeftContainer:new{ dimen = Geom:new{ w = w_, h = bar_h },
+                HorizontalGroup:new{ align = "center",
+                    HorizontalSpan:new{ width = pad_text },
+                    text(title, ev_px, { bold = true, color = WHITE, max_width = math.max(ev_px, w_ - 2 * pad_text) }),
+                } },
+        }
+    end
+
     for r = 0, rows - 1 do
         table.insert(grid, LineWidget:new{ background = LIGHT, dimen = Geom:new{ w = cell_w * 7, h = sep } })
-        local row = HorizontalGroup:new{}
+        local row = HorizontalGroup:new{ align = "top" }
         for c = 0, 6 do
             local dn = r * 7 + c - first_wd + 1
             local cell_content
-            local bg = WHITE
             local selected = false
             if dn >= 1 and dn <= dim then
                 local day = first + (dn - 1) * DAY
@@ -1232,12 +1257,8 @@ function DeskWidget:buildGrid(w, h, ox, oy)
                 })
                 local holiday = store:holidaysOnDay(day)
                 local color = (c == 0 or c == 6 or holiday) and GRAY or BLACK
-                if is_today then
-                    bg = BLACK
-                    color = WHITE
-                end
-                local mark = is_today and WHITE or BLACK
-                local inner_w = cell_w - 2 * (selected and border or 0)
+                local b = selected and border or 0
+                local inner_w = cell_w - 2 * b
                 -- timed, single-day events -> dots (+ bar events that found no lane)
                 local ndots = extra_by_day[day] or 0
                 for _, o in ipairs(store:eventsOnDay(day)) do
@@ -1245,51 +1266,90 @@ function DeskWidget:buildGrid(w, h, ox, oy)
                     local eday = ICS.dayStart(math.max(o.start, o.stop - 1))
                     if not o.allday and eday == sday then ndots = ndots + 1 end
                 end
+                -- today: a black band behind the number only (v4.2; was the whole cell),
+                -- so the titles below stay black-on-white like every other day
+                local num = text(tostring(dn), num_px, { bold = is_today or holiday ~= nil,
+                    color = is_today and WHITE or color })
+                local num_row
+                if is_today then
+                    num_row = OverlapGroup:new{
+                        dimen = Geom:new{ w = inner_w, h = num_band - b },
+                        LineWidget:new{ background = BLACK, dimen = Geom:new{ w = inner_w, h = num_band - b } },
+                        CenterContainer:new{ dimen = Geom:new{ w = inner_w, h = num_band - b }, num },
+                    }
+                else
+                    num_row = CenterContainer:new{ dimen = Geom:new{ w = inner_w, h = num_band - b }, num }
+                end
                 cell_content = VerticalGroup:new{
                     align = "center",
-                    text(tostring(dn), num_px, { bold = is_today or holiday ~= nil, color = color }),
+                    num_row,
+                    VerticalSpan:new{ width = MAX_LANES * lane_h },
+                    CenterContainer:new{ dimen = Geom:new{ w = inner_w, h = dot_h },
+                        text(ndots > 0 and string.rep("•", math.min(ndots, 3)) or " ", dot_px) },
+                    VerticalSpan:new{ width = math.max(0, cell_h - num_band - MAX_LANES * lane_h - dot_h - b) },
                 }
-                local lanes = lanes_by_day[day] or {}
-                for l = 1, MAX_LANES do
-                    local sp = lanes[l]
-                    if sp then
-                        -- reach the cell edge where the event continues (same week row)
-                        local left = (sp.s < day and c > 0) and 0 or inset
-                        local right = (sp.e > day and c < 6) and 0 or inset
-                        table.insert(cell_content, CenterContainer:new{
-                            dimen = Geom:new{ w = inner_w, h = lane_h },
-                            HorizontalGroup:new{
-                                align = "center",
-                                HorizontalSpan:new{ width = left },
-                                LineWidget:new{ background = mark,
-                                    dimen = Geom:new{ w = math.max(2, inner_w - left - right), h = thick } },
-                                HorizontalSpan:new{ width = right },
-                            },
-                        })
-                    else
-                        table.insert(cell_content, VerticalSpan:new{ width = lane_h })
-                    end
-                end
-                table.insert(cell_content,
-                    text(ndots > 0 and string.rep("•", math.min(ndots, 3)) or " ", dot_px, { color = mark }))
             else
-                cell_content = VerticalSpan:new{ width = 0 }
+                cell_content = VerticalSpan:new{ width = cell_h }
             end
             local b = selected and border or 0
             table.insert(row, FrameContainer:new{
                 bordersize = b, padding = 0, margin = 0, radius = 0,
                 color = BLACK,
-                background = bg,
+                background = WHITE,
                 width = cell_w, height = cell_h,
-                CenterContainer:new{ dimen = Geom:new{ w = cell_w - 2 * b, h = cell_h - 2 * b }, cell_content },
+                LeftContainer:new{ dimen = Geom:new{ w = cell_w - 2 * b, h = cell_h - 2 * b },
+                    VerticalGroup:new{ align = "left",
+                        HorizontalSpan:new{ width = cell_w - 2 * b },
+                        cell_content } },
             })
         end
-        table.insert(grid, row)
+
+        -- bar layer for this week row: one bar per run of days, title written once
+        local week_first = math.max(1, r * 7 - first_wd + 1)            -- day numbers in this row
+        local week_last = math.min(dim, r * 7 - first_wd + 7)
+        local ws = first + (week_first - 1) * DAY
+        local we = first + (week_last - 1) * DAY
+        local layer = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = num_band } }
+        for l = 1, MAX_LANES do
+            local runs = {}
+            for _, sp in ipairs(lane_spans[l] or {}) do
+                if sp.e >= ws and sp.s <= we then
+                    local rs, re = math.max(sp.s, ws), math.min(sp.e, we)
+                    local c0 = (week_first - 1 + first_wd) % 7 + math.floor((rs - ws) / DAY)
+                    local c1 = c0 + math.floor((re - rs) / DAY)
+                    -- reach the cell edge where the event continues into the next/previous row
+                    local left = c0 * cell_w + ((sp.s < rs) and 0 or inset)
+                    local right = (c1 + 1) * cell_w - ((sp.e > re) and 0 or inset)
+                    table.insert(runs, { x = left, w = right - left, title = sp.title })
+                end
+            end
+            table.sort(runs, function(a, b) return a.x < b.x end)
+            if #runs > 0 then
+                local lane_row = HorizontalGroup:new{ align = "top" }
+                local x = 0
+                for _, run in ipairs(runs) do
+                    if run.x > x then table.insert(lane_row, HorizontalSpan:new{ width = run.x - x }) end
+                    table.insert(lane_row, bar(run.w, run.title))
+                    x = run.x + run.w
+                end
+                table.insert(layer, lane_row)
+                table.insert(layer, VerticalSpan:new{ width = lane_h - bar_h })
+            else
+                table.insert(layer, VerticalSpan:new{ width = lane_h })
+            end
+        end
+        table.insert(grid, OverlapGroup:new{
+            dimen = Geom:new{ w = cell_w * 7, h = cell_h },
+            row,
+            layer,
+        })
     end
     return grid
 end
 
-function DeskWidget:buildList(w, h, ox, oy)
+function DeskWidget:buildList(w, h, ox, oy, status_elsewhere)
+    -- v4.2: D-day -> one day's events (today, or the picked date) -> open to-dos.
+    -- Later days are no longer listed here (the full-screen month shows them).
     local store = self.store
     local now = store:now()
     local today = ICS.dayStart(now)
@@ -1298,30 +1358,24 @@ function DeskWidget:buildList(w, h, ox, oy)
     local item_px = m * 0.034
     local status_px = m * 0.026
     local status_h = math.floor(status_px * 2.3)
-    -- leave room for the status bar and for the "…" line shown when the list overflows
-    local avail = h - status_h - math.floor(item_px * 1.4)
+    local avail = h - status_h
 
-    -- Asleep: open to-dos under the events (a few rows reserved for them)
     local todo_open = {}
-    if self.sleeping then
-        for _, mm in ipairs(Memo:memos()) do
-            if not mm.done then todo_open[#todo_open + 1] = mm end
-        end
+    for _, mm in ipairs(Memo:memos()) do
+        if not mm.done then todo_open[#todo_open + 1] = mm end
     end
     local todo_row_h = text("가", item_px):getSize().h + math.floor(item_px * 0.28)
     local todo_head_h = text("가", head_px, { bold = true }):getSize().h + math.floor(item_px * 0.25)
-    local todo_reserve = 0
-    if #todo_open > 0 then
-        -- today's events come first: keep just two to-do rows for sure (the heading shows the total)
-        todo_reserve = math.floor(item_px * 0.9) + 1 + todo_head_h + math.min(#todo_open, 2) * todo_row_h
-        avail = avail - todo_reserve
-    end
+    local sep = math.floor(item_px * 0.6)
+    -- the to-do block always keeps its heading and up to two rows; events get the rest
+    local todo_reserve = 2 * sep + 1 + todo_head_h + math.max(1, math.min(#todo_open, 2)) * todo_row_h
+    local ev_avail = avail - todo_reserve
 
     local list = VerticalGroup:new{ align = "left" }
     local used = 0
     local function add(widget, gap)
         local hgt = widget:getSize().h + (gap or 0)
-        if used + hgt > avail then return false end
+        if used + hgt > ev_avail then return false end
         table.insert(list, widget)
         if gap and gap > 0 then table.insert(list, VerticalSpan:new{ width = gap }) end
         used = used + hgt
@@ -1329,7 +1383,7 @@ function DeskWidget:buildList(w, h, ox, oy)
     end
 
     -- Picked date > first day of a browsed month > today.
-    local base = self.selected_day
+    local day = self.selected_day
         or (self.month_offset ~= 0 and self:displayedMonthStart())
         or today
 
@@ -1339,78 +1393,101 @@ function DeskWidget:buildList(w, h, ox, oy)
         add(drow, math.floor(item_px * 0.45))
         add(LineWidget:new{ background = LIGHT, dimen = Geom:new{ w = w, h = 1 } }, math.floor(item_px * 0.5))
     end
-    local full = false
-    for i = 0, 13 do
-        local day = base + i * DAY
-        local events = store:eventsOnDay(day)
-        local holiday = store:holidaysOnDay(day)
-        if i == 0 or #events > 0 or holiday then
-            local d = os.date("!*t", day)
-            local label = string.format("%d월 %d일 (%s)", d.month, d.day, WDAY[d.wday])
-            local diff = math.floor((day - today) / DAY)
-            local rel = (diff >= 0 and diff <= 2) and dayLabel(day, today) or nil
-            if rel then label = label .. "  " .. rel end
-            if holiday then label = label .. "  · " .. table.concat(holiday, ", ") end
-            if used > 0 then
-                if not add(VerticalSpan:new{ width = math.floor(item_px * 0.6) }) then full = true break end
+
+    local events = store:eventsOnDay(day)
+    local holiday = store:holidaysOnDay(day)
+    local d = os.date("!*t", day)
+    local label = string.format("%d월 %d일 (%s)", d.month, d.day, WDAY[d.wday])
+    local diff = math.floor((day - today) / DAY)
+    local rel = (diff >= 0 and diff <= 2) and dayLabel(day, today) or nil
+    if rel then label = label .. "  " .. rel end
+    if holiday then label = label .. "  · " .. table.concat(holiday, ", ") end
+    add(text(label, head_px, { bold = true, max_width = w }), math.floor(item_px * 0.25))
+    if #events == 0 then
+        add(text("  일정 없음", item_px, { color = GRAY, max_width = w }), math.floor(item_px * 0.2))
+    end
+    -- build the rows first: if they do not all fit, keep room for one "…외 N개" line
+    local lines = {}
+    local total = 0
+    local row_gap = math.floor(item_px * 0.2)
+    for _, o in ipairs(events) do
+        local past = not o.allday and (o.stop > o.start and o.stop or o.start + 60) <= now
+        local indent = math.floor(item_px * 0.6)
+        -- fixed-width time column so "종일" and "13:15–14:15" titles line up
+        local time_w = text(eventTime(o, day), item_px, { color = past and GRAY or BLACK, bold = not past })
+        local th = time_w:getSize().h
+        local tw = math.max(list_time_col, time_w:getSize().w)
+        local line = HorizontalGroup:new{
+            align = "top",
+            HorizontalSpan:new{ width = indent },
+            LeftContainer:new{ dimen = Geom:new{ w = tw, h = th }, time_w },
+            HorizontalSpan:new{ width = indent },
+            wrapText(o.summary, item_px, math.max(item_px * 3, w - 2 * indent - tw), 2,
+                { color = past and GRAY or BLACK }),
+        }
+        lines[#lines + 1] = { w = line, o = o }
+        total = total + line:getSize().h + row_gap
+    end
+    local more_h = text("가", item_px * 0.85):getSize().h
+    if used + total > ev_avail then ev_avail = ev_avail - more_h end
+    local shown = 0
+    for _, ln in ipairs(lines) do
+        local row_y = used
+        if not add(ln.w, row_gap) then break end
+        shown = shown + 1
+        table.insert(self.event_rects, {
+            x = ox or 0, y = (oy or 0) + row_y, w = w, h = ln.w:getSize().h,
+            occ = ln.o, day = day,
+        })
+    end
+    if shown < #events then
+        table.insert(list, text(string.format("  …외 %d개", #events - shown), item_px * 0.85, { color = GRAY }))
+        used = used + more_h
+    end
+
+    -- open to-dos (they have no date, so they stay the same whichever day is shown)
+    table.insert(list, VerticalSpan:new{ width = sep })
+    table.insert(list, LineWidget:new{ background = LIGHT, dimen = Geom:new{ w = w, h = 1 } })
+    table.insert(list, VerticalSpan:new{ width = sep })
+    local todo_head = text(#todo_open > 0 and string.format("할 일 %d", #todo_open) or "할 일",
+        head_px, { bold = true })
+    table.insert(list, todo_head)
+    table.insert(list, VerticalSpan:new{ width = math.floor(item_px * 0.25) })
+    if #todo_open == 0 then
+        table.insert(list, text("  남은 할 일 없음", item_px, { color = GRAY, max_width = w }))
+    else
+        local budget = avail - used - 2 * sep - 1 - todo_head_h
+        local rows, _, rrects = UI.todoRows(todo_open, item_px, w, budget)
+        table.insert(list, rows)
+        -- v4.2: tap the box = done (as on the clock screen), tap the text = memo screen
+        if not self.sleeping then
+            local rows_top = (oy or 0) + used + 2 * sep + 1 + todo_head:getSize().h + math.floor(item_px * 0.25)
+            local box_w = math.floor(item_px * 0.8) + math.floor(item_px * 0.45)
+            local half = math.floor(item_px * 0.14)
+            local x0 = ox or 0
+            for _, r in ipairs(rrects) do
+                local ry, rh = rows_top + r.y - half, r.h + 2 * half
+                table.insert(self.clock_todo_rects, { kind = "check", memo = r.memo,
+                    x = x0 - math.floor(item_px * 0.6), y = ry, w = box_w + math.floor(item_px * 0.6), h = rh })
+                table.insert(self.clock_todo_rects, { kind = "open", x = x0 + box_w, y = ry, w = w - box_w, h = rh })
             end
-            if not add(text(label, head_px, { bold = true, max_width = w }), math.floor(item_px * 0.25)) then full = true break end
-            if #events == 0 then
-                if not add(text("  일정 없음", item_px, { color = GRAY, max_width = w }), math.floor(item_px * 0.2)) then full = true break end
-            end
-            for _, o in ipairs(events) do
-                local past = not o.allday and (o.stop > o.start and o.stop or o.start + 60) <= now
-                local indent = math.floor(item_px * 0.6)
-                -- fixed-width time column so "종일" and "13:15–14:15" titles line up
-                local time_w = text(eventTime(o, day), item_px, { color = past and GRAY or BLACK, bold = not past })
-                local th = time_w:getSize().h
-                local line = HorizontalGroup:new{
-                    align = "top",
-                    HorizontalSpan:new{ width = indent },
-                    LeftContainer:new{ dimen = Geom:new{ w = math.max(list_time_col, time_w:getSize().w), h = th }, time_w },
-                    HorizontalSpan:new{ width = indent },
-                    wrapText(o.summary, item_px, math.max(item_px * 3, w - 2 * indent - math.max(list_time_col, time_w:getSize().w)), 2,
-                        { color = past and GRAY or BLACK }),
-                }
-                local row_y = used
-                if not add(line, math.floor(item_px * 0.2)) then full = true break end
-                table.insert(self.event_rects, {
-                    x = ox or 0, y = (oy or 0) + row_y, w = w, h = line:getSize().h,
-                    occ = o, day = day,
-                })
-            end
-            if full then break end
         end
     end
-    if full then
-        table.insert(list, text("  …", item_px, { color = GRAY }))
-        used = used + text("  …", item_px):getSize().h
-    end
 
-    if #todo_open > 0 then
-        local sep = math.floor(item_px * 0.45)
-        table.insert(list, VerticalSpan:new{ width = sep })
-        table.insert(list, LineWidget:new{ background = LIGHT, dimen = Geom:new{ w = w, h = 1 } })
-        table.insert(list, VerticalSpan:new{ width = sep })
-        table.insert(list, text(string.format("할 일 %d", #todo_open), head_px, { bold = true }))
-        table.insert(list, VerticalSpan:new{ width = math.floor(item_px * 0.25) })
-        -- whatever the events left over, at least the reserved rows
-        local budget = (h - status_h) - used - 2 * sep - 1 - todo_head_h
-        local rows = UI.todoRows(todo_open, item_px, w, budget, true)
-        table.insert(list, rows)
-    end
-
-    local probe = self:statusBar(status_px, w, 0, 0)
+    local probe = self:statusBar(status_px, w, 0, 0, status_elsewhere)
     local ph = probe:getSize().h
-    local list_status = self:statusBar(status_px, w, ox or 0,
-        (oy or 0) + h - status_h + math.floor((status_h - ph) / 2))
+    -- buttons only (landscape, v4.2): keep them at the right edge
+    local sx = status_elsewhere and (w - probe:getSize().w) or 0
+    local list_status = self:statusBar(status_px, w, (ox or 0) + sx,
+        (oy or 0) + h - status_h + math.floor((status_h - ph) / 2), status_elsewhere)
 
     return OverlapGroup:new{
         dimen = Geom:new{ w = w, h = h },
         list,
         BottomContainer:new{
             dimen = Geom:new{ w = w, h = h },
-            LeftContainer:new{ dimen = Geom:new{ w = w, h = status_h }, list_status },
+            LeftContainer:new{ dimen = Geom:new{ w = w, h = status_h },
+                HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = sx }, list_status } },
         },
     }
 end
@@ -1424,17 +1501,27 @@ function DeskWidget:buildCalendar(W, H)
         local gw = math.floor(iw * 0.50)
         local gap = math.floor(pad * 1.2)
         local list_x = pad + gw + gap + 1 + gap
+        -- v4.2: the status text ("배터리 · 동기화 …") goes under the grid, so it is no
+        -- longer cut short beside the buttons; same bottom line as [할 일][동기화]
+        local status_px = m * 0.026
+        local status_h = math.floor(status_px * 2.3)
+        local left = VerticalGroup:new{
+            align = "left",
+            self:buildGrid(gw, ih - status_h, pad, pad),
+            LeftContainer:new{ dimen = Geom:new{ w = gw, h = status_h },
+                text(self:statusText(), status_px, { color = GRAY, max_width = gw }) },
+        }
         body = HorizontalGroup:new{
             align = "top",
-            self:buildGrid(gw, ih, pad, pad),
+            left,
             HorizontalSpan:new{ width = gap },
             LineWidget:new{ background = LIGHT, dimen = Geom:new{ w = 1, h = ih } },
             HorizontalSpan:new{ width = gap },
-            self:buildList(iw - gw - 2 * gap - 1, ih, list_x, pad),
+            self:buildList(iw - gw - 2 * gap - 1, ih, list_x, pad, true),
         }
     else
-        -- asleep, the list also carries the to-dos: give it more of the page
-        local gh = math.floor(ih * ((self.sleeping and Memo:openCount() > 0) and 0.47 or 0.56))
+        -- v4.2: the list always ends with the to-dos; the grid keeps 52% for its titles
+        local gh = math.floor(ih * 0.52)
         local gap = math.floor(pad * 0.8)
         local list_y = pad + gh + gap + 1 + gap
         body = VerticalGroup:new{

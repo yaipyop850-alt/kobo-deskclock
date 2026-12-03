@@ -315,6 +315,28 @@ if MODE == "pick" then
         print("after today tap:", wd.selected_day, wd.month_offset, wd.mode)
     end
 end
+-- TODO_TAP=check|open (calendar mode, v4.2): tap the first to-do row's box (done) or its text (memo screen)
+if MODE == "calendar" and os.getenv("TODO_TAP") then
+    local Memo = require("dc_memo")
+    local kind = os.getenv("TODO_TAP")
+    local before = Memo:openCount()
+    for _, r in ipairs(wd.clock_todo_rects) do
+        if r.kind == kind then
+            wd:onTapToggle(nil, { pos = { x = r.x + math.floor(r.w / 2), y = r.y + math.floor(r.h / 2) } })
+            break
+        end
+    end
+    print("todo tap:", kind, "open", before, "->", Memo:openCount(), "mode", wd.mode)
+end
+-- TAP_DAY=YYYY-MM-DD (calendar mode): tap that date in the grid (v4.2: the list shows that day)
+if MODE == "calendar" and os.getenv("TAP_DAY") then
+    local y, mo, d = os.getenv("TAP_DAY"):match("(%d+)-(%d+)-(%d+)")
+    local target = require("dc_ics").timegm(tonumber(y), tonumber(mo), tonumber(d))
+    for _, r in ipairs(wd.cell_rects) do
+        if r.day == target then wd:onTapToggle(nil, { pos = { x = r.x + r.w / 2, y = r.y + r.h / 2 } }) end
+    end
+    print("selected:", wd.selected_day and os.date("!%Y-%m-%d", wd.selected_day))
+end
 if MODE == "sleep" then
     wd:onShow()
     if os.getenv("BATT_OFF_WAKE") then
