@@ -182,7 +182,8 @@ function FrameContainer:paintTo(x, y)
         op(string.format("R\t%d\t%d\t%d\t%d\t%d", x, y, cw, chh, self.color or 0))
         op(string.format("R\t%d\t%d\t%d\t%d\t%d", x + b, y + b, cw - 2 * b, chh - 2 * b, self.background or 255))
     elseif self.background then
-        op(string.format("R\t%d\t%d\t%d\t%d\t%d", x, y, cw, chh, self.background))
+        -- radius is passed as an optional 7th field so render.py can draw round shapes
+        op(string.format("R\t%d\t%d\t%d\t%d\t%d\t%d", x, y, cw, chh, self.background, self.radius or 0))
     end
     local base = b + (self.margin or 0)
     self[1]:paintTo(x + base + (self.padding_left or self.padding or 0), y + base + (self.padding_top or self.padding or 0))

@@ -1174,8 +1174,14 @@ function DeskWidget:buildGrid(w, h, ox, oy)
     local ev_px = math.max(14, math.min(cell_w * 0.21, cell_h * 0.17))
     local bar_h = math.floor(text("가", ev_px):getSize().h * 1.05)
     local lane_h = bar_h + math.max(2, math.floor(cell_h * 0.02))
-    local dot_px = math.max(10, cell_h * 0.15)
-    local dot_h = text("•", dot_px):getSize().h
+    -- Dots (v4.3): drawn round shapes instead of the "•" glyph (whose real diameter was only
+    -- ~5 px = 0.5 mm at 265 dpi). Diameter follows the cell height (13 px on the landscape
+    -- calendar screen), kept even so the rounded box is a true circle, and capped so three dots fit.
+    local dot_d = math.floor(cell_h * 0.14 + 0.5)
+    dot_d = math.max(8, math.min(dot_d, math.floor(cell_w / 3.9)))
+    dot_d = dot_d - dot_d % 2
+    local dot_gap = math.floor(dot_d * 0.45 + 0.5)
+    local dot_h = math.max(text("•", math.max(10, cell_h * 0.15)):getSize().h, dot_d + 2)
     -- two title rows, or one when the cells are short (6-week month in portrait),
     -- so the date number keeps about a third of the cell
     local MAX_LANES = (cell_h - 2 * lane_h - dot_h >= cell_h * 0.32) and 2 or 1
@@ -1239,6 +1245,24 @@ function DeskWidget:buildGrid(w, h, ox, oy)
         }
     end
 
+    -- up to three round dots side by side (a day with more events still shows three)
+    local function dotRow(n)
+        local g = HorizontalGroup:new{ align = "center" }
+        n = math.min(n or 0, 3)
+        if n == 0 then
+            table.insert(g, HorizontalSpan:new{ width = 0 })
+            return g
+        end
+        for i = 1, n do
+            if i > 1 then table.insert(g, HorizontalSpan:new{ width = dot_gap }) end
+            table.insert(g, FrameContainer:new{
+                bordersize = 0, radius = dot_d / 2, margin = 0, padding = 0, background = BLACK,
+                WidgetContainer:new{ dimen = Geom:new{ w = dot_d, h = dot_d } },
+            })
+        end
+        return g
+    end
+
     for r = 0, rows - 1 do
         table.insert(grid, LineWidget:new{ background = LIGHT, dimen = Geom:new{ w = cell_w * 7, h = sep } })
         local row = HorizontalGroup:new{ align = "top" }
@@ -1284,8 +1308,7 @@ function DeskWidget:buildGrid(w, h, ox, oy)
                     align = "center",
                     num_row,
                     VerticalSpan:new{ width = MAX_LANES * lane_h },
-                    CenterContainer:new{ dimen = Geom:new{ w = inner_w, h = dot_h },
-                        text(ndots > 0 and string.rep("•", math.min(ndots, 3)) or " ", dot_px) },
+                    CenterContainer:new{ dimen = Geom:new{ w = inner_w, h = dot_h }, dotRow(ndots) },
                     VerticalSpan:new{ width = math.max(0, cell_h - num_band - MAX_LANES * lane_h - dot_h - b) },
                 }
             else

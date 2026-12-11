@@ -15,7 +15,11 @@ for line in open(src, encoding="utf-8"):
     p = line.rstrip("\n").split("\t")
     if p[0] == "R":
         x, y, w, h, c = map(int, p[1:6])
-        d.rectangle([x, y, x + w - 1, y + h - 1], fill=c)
+        r = int(p[6]) if len(p) > 6 else 0
+        if r > 0:
+            d.rounded_rectangle([x, y, x + w - 1, y + h - 1], radius=r, fill=c)
+        else:
+            d.rectangle([x, y, x + w - 1, y + h - 1], fill=c)
     elif p[0] == "T":
         x, y, size, bold, c = map(int, p[1:6]); text = p[6]
         d.text((x, y), text, font=font(size, bold == 1), fill=c, anchor="ls")

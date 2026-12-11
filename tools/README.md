@@ -7,7 +7,7 @@
 ## 화면 시뮬레이터 (`sim/`)
 
 `render.lua`가 실제 `dc_widget.lua`를 KOReader 위젯 흉내 위에서 실행해 그리기 명령을 내보내고,
-`render.py`가 PNG로 그립니다. KOReader의 레이아웃 규칙(그룹 크기 캐시, FrameContainer 크기)을 따라 합니다.
+`render.py`가 PNG로 그립니다. KOReader의 레이아웃 규칙(그룹 크기 캐시, FrameContainer 크기)을 따라 합니다. `FrameContainer`의 `radius`(둥근 모서리)는 v4.3부터 그립니다(그 전에는 네모로 그려져 둥근 점·배지 모양을 못 봤음).
 
 ```
 cd tools/sim
