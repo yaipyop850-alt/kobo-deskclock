@@ -23,7 +23,7 @@ python3 render.py out.txt out.png <폭> <높이>
 `TITLE_SYNC=1`(전체 달력 제목 터치 → 동기화, 제목 옆은 화면 전환),
 `ALARM_TEST=1`(일정 미리 알림: 할 일 시각 해석, 알림 시점 여러 개·늦게 한꺼번에 울릴 때 한 번만, 잠든 동안 알림·동기화 깨우기 순서, 깨어 있을 때 알림, 한 번만 울림, 배터리 하한; 알림 팝업이 뜬 잠든 화면을 출력 파일로 그림 — 2026-11-04 05:00 UTC 기준),
 `TAP_DAY=2026-12-14`(달력 화면에서 그 날짜 탭 → 오른쪽이 그날 일정, v4.2), `TODO_TAP=check|open`(달력 화면 할 일 네모 칸/글 탭, v4.2),
-`PLUGIN_DIR`(다른 플러그인 폴더), `BATT_CAP=25`(배터리 25%·충전 아님 표시), `BATT_OFF_WAKE=1`(sleep: 15% 이하로 잠들 때 상태 줄), `URLS_HAD_FILE=1`(주소 파일이 없는 복사본에서 '주소 파일 없음').
+`UNEXPECTED_TEST=1`(KOReader의 '예상치 못한 깨어남' 횟수 규칙 흉내: 전원 버튼 없이 30번 깨어나도 횟수가 쌓이지 않는지, 포기 신호 때 3번까지 다시 잠들기, v4.3.1), `PLUGIN_DIR`(다른 플러그인 폴더), `BATT_CAP=25`(배터리 25%·충전 아님 표시), `BATT_OFF_WAKE=1`(sleep: 15% 이하로 잠들 때 상태 줄), `URLS_HAD_FILE=1`(주소 파일이 없는 복사본에서 '주소 파일 없음').
 
 경고 창 미리보기: `python3 dialog_overlay.py in.png out.png info|confirm "문구\\n…" ["취소|확인"]` — KOReader 기본 창을 흉내 낸 그림(실제 모양과 조금 다름).
 

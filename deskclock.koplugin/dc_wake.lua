@@ -128,12 +128,26 @@ function Wake.disarm(w)
     w.power_off_wake = nil
 end
 
+--- KOReader (Kobo) counts every wake-up from suspend as "unexpected" until the
+-- user presses the power button, and after more than 20 it gives up suspending
+-- at the next refused suspend: the device then stays awake behind the sleep
+-- screen with input blocked (v4.3.1). Our timed wake-ups are expected, so we
+-- reset the counter. Returns the value before the reset (nil if not available).
+function Wake.resetUnexpected()
+    local n = rawget(Device, "unexpected_wakeup_count") or Device.unexpected_wakeup_count
+    if type(n) ~= "number" then return nil end
+    Device.unexpected_wakeup_count = 0
+    return n
+end
+
 --- The RTC alarm went off: ring due alarms, sync if due, redraw, sleep again.
 function Wake.run(w)
     if not w.sleeping then return end
     local store = w.store
     local now = os.time()
     w.next_wake = nil
+    Wake.resetUnexpected()
+    w.rescue_tries = 0
     local cap, charging = battery()
     local low = cap and not charging
     if low and cap <= Battery.OFF then

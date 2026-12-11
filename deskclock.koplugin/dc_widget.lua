@@ -174,6 +174,7 @@ function DeskWidget:onSuspend()
     self.selected_day = nil
     self.month_offset = 0
     self.sleeping = true
+    self.rescue_tries = 0
     self.sleep_time = self.store:now()
     -- An open popup stays on the sleep screen (the owner leaves today's events
     -- and to-dos showing); it is refreshed to the current state first.
@@ -187,8 +188,26 @@ function DeskWidget:onSuspend()
     if UIManager.waitForVSync then pcall(UIManager.waitForVSync, UIManager) end
 end
 
+--- KOReader gave up putting the device back to sleep (too many "unexpected"
+-- wake-ups, then one refused suspend). Without this the device sits awake behind
+-- our sleep screen, input blocked, until the power button or the 15 % power-off.
+-- Try again a few times per sleep (a kernel that keeps refusing must not loop).
+local RESCUE_MAX = 3
+function DeskWidget:onUnexpectedWakeupLimit()
+    if not self.sleeping or not Wake.supported() then return end
+    self.rescue_tries = (self.rescue_tries or 0) + 1
+    if self.rescue_tries > RESCUE_MAX then
+        Wake.log(self.store, "KOReader가 잠들기를 포기함 — 다시 시도 횟수 초과, 전원 버튼으로 깨워 주세요")
+        return
+    end
+    Wake.resetUnexpected()
+    Wake.log(self.store, string.format("KOReader가 잠들기를 포기함 — 다시 잠들기 (%d/%d)", self.rescue_tries, RESCUE_MAX))
+    Device:rescheduleSuspend(10)
+end
+
 function DeskWidget:onResume()
     self.sleeping = false
+    self.rescue_tries = 0
     Wake.disarm(self)
     self.after_sync = nil
     -- a popup kept over the sleep screen gets its buttons back

@@ -388,6 +388,18 @@ function DeskClock:showDiagnostics()
             if i > 5 then break end
             table.insert(lines, "  " .. l)
         end
+        -- why the device might not go to sleep (v4.3.1)
+        local Device = require("device")
+        local PluginShare = require("pluginshare")
+        local w = DeskClock.current_widget
+        local powerd = Device.getPowerDevice and Device:getPowerDevice()
+        local charging = powerd and powerd.isCharging and powerd:isCharging()
+        local t = G_reader_settings:readSetting("auto_suspend_timeout_seconds")
+        table.insert(lines, string.format("절전 상태: 자동 절전 %s · 충전 %s · 절전 막음 %s · 깨어남 누적 %s",
+            type(t) == "number" and (t > 0 and (math.floor(t / 60) .. "분") or "끔") or "기본값",
+            charging and "중" or "아님",
+            (PluginShare.pause_auto_suspend and "예" or "아니오") .. (w and w.keeping_awake and "(시계 화면)" or ""),
+            tostring(Device.unexpected_wakeup_count or "-")))
     end
     local pu = CalStore:getPostUrl()
     local pdesc = "없음"

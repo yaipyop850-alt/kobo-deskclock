@@ -622,6 +622,57 @@ if os.getenv("WAKE_TEST") then
     fire(t)
     print("woken during sync: resched", table.concat(resched, ","), "sleeping", tostring(wd.sleeping))
 end
+if os.getenv("UNEXPECTED_TEST") then
+    -- v4.3.1: KOReader 2025.10 (Kobo) adds 1 to unexpected_wakeup_count after every
+    -- wake-up from suspend and resets it only on a user resume; above 20 it gives up
+    -- at the next refused suspend (broadcasts UnexpectedWakeupLimit).
+    local Dev = package.loaded["device"]
+    local UI = package.loaded["ui/uimanager"]
+    local tasks, resched = {}, {}
+    Dev.isKobo = function() return true end
+    local clock = NOW
+    os.time = function(t) if t then return real_time(t) end return clock end
+    Dev.wakeup_mgr = {
+        addTask = function(_, sec, cb) tasks[#tasks + 1] = { sec = sec, cb = cb } end,
+        removeTasks = function(_, _, cb)
+            for i = #tasks, 1, -1 do if tasks[i].cb == cb then table.remove(tasks, i) end end
+        end,
+    }
+    Dev.rescheduleSuspend = function(_, t) resched[#resched + 1] = t end
+    Dev.getPowerDevice = function() return { getCapacity = function() return 82 end, isCharging = function() return false end } end
+    Dev.unexpected_wakeup_count = 0
+    local NM = package.loaded["ui/network/manager"]
+    NM.isConnected = function() return true end
+    NM.isOnline = function() return true end
+    UI.nextTick = function(_, f) f() end
+    UI.scheduleIn = function() end
+    UI.unschedule = function() end
+    UI.setDirty = function() end
+    UI.forceRePaint = function() end
+    local Store = require("dc_store")
+    Store.sync = function() return true end
+    Store:getSettings().wake_hours = 1
+    Store:getSettings().sleep_view = true
+    wd:onSuspend()
+    local maxc = 0
+    for _ = 1, 30 do -- 30 hourly wake-ups without touching the power button
+        local t = table.remove(tasks, 1)
+        clock = clock + t.sec
+        Dev.unexpected_wakeup_count = Dev.unexpected_wakeup_count + 1 -- KOReader's guard
+        if Dev.unexpected_wakeup_count > maxc then maxc = Dev.unexpected_wakeup_count end
+        t.cb()
+    end
+    print("30 wake-ups: max count", maxc, "count now", Dev.unexpected_wakeup_count, "(give-up needs > 20)")
+    -- KOReader gives up anyway (e.g. kernel keeps refusing): rescue 3 times, then stop
+    resched = {}
+    for _ = 1, 4 do Dev.unexpected_wakeup_count = 21; wd:onUnexpectedWakeupLimit() end
+    print("give-up x4: resched", table.concat(resched, ","), "count", Dev.unexpected_wakeup_count)
+    print("log:", Store:getSettings().wake_log[1])
+    -- awake (not sleeping): ignored
+    wd:onResume(); resched = {}
+    wd:onUnexpectedWakeupLimit()
+    print("awake: resched", #resched, "rescue_tries", wd.rescue_tries)
+end
 if os.getenv("SYNC_FLOW") then
     -- full button-sync path on the current screen: tap [동기화] (or the stale badge), Wi-Fi up, store:sync, finish
     local UI = package.loaded["ui/uimanager"]
