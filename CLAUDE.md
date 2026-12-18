@@ -16,7 +16,7 @@ Resuming after a break? Read `docs/HANDOFF.md` first (state, open items, environ
 
 1. Bump `VERSION` in `deskclock.koplugin/dc_store.lua`. Numbering (owner, 11/11): one digit after the dot
    (4.0 → 4.1 … 4.9 → 5.0), bug fixes as 4.0.1; never two digits like 3.10.
-2. Update `release.txt` (`version=`, `files=` must list every plugin file, `notes=` one line in Korean).
+2. Update `release.txt` (`version=`, `files=` must list every plugin file, `notes=` one line in Korean), `version.json` (`{"v":"x.y.z","d":"YYYY-MM-DD"}`, read by the owner's work hub) and `VERSION_DATE` in `dc_store.lua`.
 3. Commit and push to `main`. Devices fetch from
    `https://raw.githubusercontent.com/yaipyop850-alt/kobo-deskclock/main/` (CDN cache up to ~5 min).
 4. **Update the development log (개발 일지) every time** — the owner asked for this as a standing rule:

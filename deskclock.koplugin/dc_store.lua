@@ -17,7 +17,8 @@ local function lfs_attr(path)
 end
 
 local CalStore = {
-    VERSION = "4.3.1",
+    VERSION = "4.3.2",
+    VERSION_DATE = "2026-12-18", -- 표시용 날짜(release.txt·version.json과 같은 값; tools/check_readme.py가 대조)
     -- when this copy of the plugin was loaded (KOReader start); an update installed
     -- after this needs a restart to take effect (status bar shows "재시작 필요")
     loaded_at = os.time(),

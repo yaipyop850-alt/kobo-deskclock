@@ -27,6 +27,13 @@ if f"| v{ver} |" not in log:
 vs = re.search(r'VERSION = "([^"]+)"', store)
 if not vs or vs.group(1) != ver:
     errors.append(f"dc_store.lua VERSION is {vs.group(1) if vs else None}, release.txt says {ver}")
+import json
+vj = json.loads((root / "version.json").read_text(encoding="utf-8")) if (root / "version.json").exists() else {}
+vd = re.search(r'VERSION_DATE = "([^"]+)"', store)
+if vj.get("v") != ver:
+    errors.append(f"version.json v is {vj.get('v')}, release.txt says {ver}")
+if not vd or vj.get("d") != vd.group(1):
+    errors.append(f"version.json d is {vj.get('d')}, dc_store.lua VERSION_DATE is {vd.group(1) if vd else None}")
 
 if errors:
     print("FAIL"); [print(" -", e) for e in errors]; sys.exit(1)

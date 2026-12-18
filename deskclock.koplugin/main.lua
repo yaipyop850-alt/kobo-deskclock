@@ -324,7 +324,7 @@ function DeskClock:showDiagnostics()
     local urls, source = CalStore:getUrls()
     local off = CalStore:offset()
     local lines = {
-        "플러그인 버전: " .. CalStore.VERSION,
+        "플러그인 버전: v" .. CalStore.VERSION .. " · " .. CalStore.VERSION_DATE,
         "KOReader: " .. tostring(require("version"):getCurrentRevision()),
         string.format("화면: %d×%d, DPI %s", Screen:getWidth(), Screen:getHeight(), tostring(Screen:getDPI())),
         "기기 시각(KST): " .. os.date("!%Y-%m-%d %H:%M:%S", os.time() + off),
