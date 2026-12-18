@@ -24,7 +24,10 @@ Resuming after a break? Read `docs/HANDOFF.md` first (state, open items, environ
    - Add a row to "버전별 기록" (버전 · 날짜 · 추가·수정 내용 · 계기), chronological order (oldest first).
    - Add anything considered but not adopted / dropped to "고려했으나 채택하지 않거나 폐기한 내용" with the reason.
    - Move items out of "보류 중인 개선 후보" when they are done or rejected; update "알려진 제약과 배운 점" if relevant.
-5. Keep the install & usage guide current — it must always describe the LATEST version from scratch
+5. **README "최신 버전" block** (public front page: latest version + recent changes): bump the version/date and add
+   the newest row at the top of "최근 변경" (keep about 5 rows, one line each), then run
+   `python3 tools/check_readme.py` — it fails if README, `release.txt`, `dc_store.lua` and `docs/CHANGELOG.md` disagree.
+6. Keep the install & usage guide current — it must always describe the LATEST version from scratch
    (written for a first-time user re-setting the device, incl. Apps Script and PC-less write address):
    https://claude.ai/artifact/CsLeEXGm5WFJZSr5xeLCbM  ("설치·사용 가이드 (처음부터)").
    Edit the affected sections in place (no "vX부터" add-ons) and update "vX.Y 기준" in 개요.

@@ -4,6 +4,10 @@
 
 필요: `luajit`, `python3` + Pillow, Noto Sans CJK 글꼴(`/usr/share/fonts/opentype/noto/NotoSansCJK-*.ttc`), `node`(할 일 시험).
 
+## 릴리스 점검
+
+`python3 tools/check_readme.py` — README 최신 버전 표시·release.txt·dc_store.lua·CHANGELOG의 버전이 서로 맞는지 확인(배포 전 실행).
+
 ## 화면 시뮬레이터 (`sim/`)
 
 `render.lua`가 실제 `dc_widget.lua`를 KOReader 위젯 흉내 위에서 실행해 그리기 명령을 내보내고,
